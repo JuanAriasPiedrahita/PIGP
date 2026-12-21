@@ -152,6 +152,14 @@ function LideresContent() {
     router.push("/lideres/enviar-correo");
   }
 
+  function irAEnviarSms() {
+    const seleccionados = lideres
+      .filter((l) => selectedIds.has(l.id))
+      .map((l) => ({ id: l.id, nombre: l.nombre, apellidos: l.apellidos, celular: l.celular }));
+    sessionStorage.setItem("pigp:lideres:envio-sms", JSON.stringify(seleccionados));
+    router.push("/lideres/enviar-sms");
+  }
+
   function limpiarFiltros() {
     setSearch("");
     setComunaFilter("");
@@ -202,6 +210,14 @@ function LideresContent() {
                 <path d="M3 6l9 6 9-6M4 6h16v12H4V6z" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
               Enviar correo ({selectedIds.size})
+            </button>
+          )}
+          {selectedIds.size > 0 && (
+            <button className="btn-secondary" onClick={irAEnviarSms}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="18" height="18">
+                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+              Enviar SMS ({selectedIds.size})
             </button>
           )}
           <button className="btn-primary" onClick={openCreate}>
