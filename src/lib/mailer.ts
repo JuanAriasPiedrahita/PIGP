@@ -1,4 +1,6 @@
 import nodemailer, { Transporter } from "nodemailer";
+import { reemplazarPlaceholders, type LiderPlaceholderData } from "@/lib/emailPlaceholders";
+import type { AvanceDespacho, ResultadoDespacho } from "@/lib/despachos";
 
 let transporter: Transporter | null = null;
 
@@ -31,3 +33,45 @@ export function getEmailDelayMs(): number {
 }
 
 export { delay as waitEmailDelay };
+
+export interface PersonaCorreo extends LiderPlaceholderData {
+  id: number;
+}
+
+/**
+ * Envía un correo por persona reemplazando placeholders en asunto y cuerpo,
+ * con pausa EMAIL_DELAY_MS entre envíos. Quien no tiene email queda en
+ * "omitidos". `avance` (opcional) se llama tras cada persona.
+ */
+export async function enviarCorreoAPersonas(
+  personas: PersonaCorreo[],
+  asunto: string,
+  cuerpo: string,
+  avance?: AvanceDespacho
+): Promise<ResultadoDespacho> {
+  const resultado: ResultadoDespacho = { enviados: 0, omitidos: [], fallidos: [] };
+  const delayMs = getEmailDelayMs();
+
+  for (let i = 0; i < personas.length; i++) {
+    const p = personas[i];
+    const nombre = `${p.nombre} ${p.apellidos}`;
+
+    if (!p.email) {
+      resultado.omitidos.push({ id: p.id, nombre, motivo: "sin email" });
+      await avance?.(resultado);
+      continue;
+    }
+
+    try {
+      await sendMail(p.email, reemplazarPlaceholders(asunto, p), reemplazarPlaceholders(cuerpo, p));
+      resultado.enviados++;
+    } catch (err) {
+      resultado.fallidos.push({ id: p.id, nombre, error: err instanceof Error ? err.message : "Error desconocido" });
+    }
+    await avance?.(resultado);
+
+    if (i < personas.length - 1) await delay(delayMs);
+  }
+
+  return resultado;
+}

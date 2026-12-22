@@ -519,3 +519,24 @@ INSERT IGNORE INTO parametros (
   1, 1900, 1, 2, 15, 'Nueva gestión asignada', '¡Feliz cumpleaños!', 'Gestión próxima a vencer', 1, 1,
   '', 'Vencimiento de contrato próximo', 0
 );
+
+-- ---------------------------------------------------------------------
+-- Despachos manuales de correo / SMS (ver sql/005_despachos.sql).
+-- ---------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS despachos (
+  id           INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  modulo       ENUM('lideres','referidos')                    NOT NULL,
+  canal        ENUM('correo','sms')                           NOT NULL,
+  usuario      VARCHAR(100)                                   NOT NULL DEFAULT '',
+  estado       ENUM('en_curso','terminado','error')           NOT NULL DEFAULT 'en_curso',
+  simulacion   TINYINT(1)                                     NOT NULL DEFAULT 0,
+  total        INT UNSIGNED                                   NOT NULL DEFAULT 0,
+  enviados     INT UNSIGNED                                   NOT NULL DEFAULT 0,
+  omitidos     INT UNSIGNED                                   NOT NULL DEFAULT 0,
+  fallidos     INT UNSIGNED                                   NOT NULL DEFAULT 0,
+  detalle      MEDIUMTEXT                                     NULL,
+  inicio       DATETIME                                       NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  actualizado  DATETIME                                       NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  fin          DATETIME                                       NULL,
+  KEY idx_despachos_modulo (modulo, id)
+) ENGINE=InnoDB;

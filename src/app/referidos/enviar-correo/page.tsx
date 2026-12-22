@@ -14,12 +14,6 @@ interface DestinatarioPreview {
   email: string | null;
 }
 
-interface EnvioResultado {
-  enviados: number;
-  omitidos: { id: number; nombre: string }[];
-  fallidos: { id: number; nombre: string; error: string }[];
-}
-
 const SESSION_KEY = "pigp:referidos:envio-correo";
 
 export default function EnviarCorreoReferidosPage() {
@@ -52,19 +46,16 @@ export default function EnviarCorreoReferidosPage() {
     }
     setSending(true);
     try {
-      const resultado = await apiPostJson<EnvioResultado>("/api/referidos/enviar-correo", {
+      await apiPostJson<{ despachoId: number }>("/api/referidos/enviar-correo", {
         referidoIds: conEmail.map((d) => d.id),
         asunto,
         cuerpo,
       });
-      const partes = [`${resultado.enviados} correo(s) enviado(s)`];
-      if (resultado.fallidos.length) partes.push(`${resultado.fallidos.length} fallido(s)`);
-      toast.show(partes.join(" · "), resultado.fallidos.length ? "error" : "success");
       sessionStorage.removeItem(SESSION_KEY);
-      router.push("/referidos");
+      toast.show("Despacho iniciado", "success");
+      router.push("/referidos/ultimo-despacho");
     } catch (err) {
       toast.show(err instanceof Error ? err.message : "Error al enviar los correos", "error");
-    } finally {
       setSending(false);
     }
   }

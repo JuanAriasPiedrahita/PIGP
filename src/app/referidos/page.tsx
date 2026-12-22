@@ -2,6 +2,7 @@
 
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import Link from "next/link";
 import { useCatalogos } from "@/hooks/useCatalogos";
 import { apiGet, apiDelete } from "@/lib/api";
 import type { Atributos, Lider, Parametros, Referido } from "@/lib/types";
@@ -214,6 +215,9 @@ function ReferidosContent() {
         <div>
           <h2 className="text-xl font-semibold text-slate-900">Referidos</h2>
           <p className="text-sm text-slate-500">Personas registradas por cada líder de la campaña.</p>
+          <Link href="/referidos/ultimo-despacho" className="text-sm text-brand-600 hover:underline">
+            Estado último despacho
+          </Link>
         </div>
         <div className="flex gap-2">
           {selectedIds.size > 0 && (

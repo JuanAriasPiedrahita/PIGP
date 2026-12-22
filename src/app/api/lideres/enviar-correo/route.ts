@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import pool, { friendlyDbError } from "@/lib/db";
 import type { RowDataPacket } from "mysql2";
-import type { Sexo } from "@/lib/types";
-import { reemplazarPlaceholders } from "@/lib/emailPlaceholders";
-import { sendMail, getEmailDelayMs, waitEmailDelay } from "@/lib/mailer";
+import { enviarCorreoAPersonas, type PersonaCorreo } from "@/lib/mailer";
+import { crearDespacho, ejecutarEnSegundoPlano, hayDespachoEnCurso } from "@/lib/despachos";
+import { verifySessionToken, COOKIE_NAME } from "@/lib/session";
 
 const LIDERES_SQL = `
   SELECT l.id, l.nombre, l.apellidos, l.sexo, l.direccion, l.email, l.celular,
@@ -17,19 +17,7 @@ const LIDERES_SQL = `
   WHERE l.id IN (?)
 `;
 
-interface LiderEmailRow extends RowDataPacket {
-  id: number;
-  nombre: string;
-  apellidos: string;
-  sexo: Sexo;
-  direccion: string | null;
-  email: string | null;
-  celular: string | null;
-  barrio_nombre: string | null;
-  comuna_descripcion: string | null;
-  puesto_nombre: string | null;
-}
-
+/** Inicia el despacho en segundo plano y responde de inmediato con su id. */
 export async function POST(req: NextRequest) {
   try {
     const { liderIds, asunto, cuerpo } = await req.json();
@@ -43,37 +31,18 @@ export async function POST(req: NextRequest) {
     if (!cuerpo || !String(cuerpo).trim()) {
       return NextResponse.json({ error: "El cuerpo del mensaje es obligatorio" }, { status: 400 });
     }
-
-    const [rows] = await pool.query<LiderEmailRow[]>(LIDERES_SQL, [liderIds]);
-
-    const omitidos: { id: number; nombre: string }[] = [];
-    const fallidos: { id: number; nombre: string; error: string }[] = [];
-    let enviados = 0;
-    const delayMs = getEmailDelayMs();
-
-    for (let i = 0; i < rows.length; i++) {
-      const l = rows[i];
-      const nombreCompleto = `${l.nombre} ${l.apellidos}`;
-
-      if (!l.email) {
-        omitidos.push({ id: l.id, nombre: nombreCompleto });
-        continue;
-      }
-
-      const asuntoFinal = reemplazarPlaceholders(String(asunto), l);
-      const cuerpoFinal = reemplazarPlaceholders(String(cuerpo), l);
-
-      try {
-        await sendMail(l.email, asuntoFinal, cuerpoFinal);
-        enviados++;
-      } catch (err) {
-        fallidos.push({ id: l.id, nombre: nombreCompleto, error: err instanceof Error ? err.message : "Error desconocido" });
-      }
-
-      if (i < rows.length - 1) await waitEmailDelay(delayMs);
+    if (await hayDespachoEnCurso()) {
+      return NextResponse.json({ error: "Ya hay un despacho en curso. Espere a que termine." }, { status: 409 });
     }
 
-    return NextResponse.json({ enviados, omitidos, fallidos });
+    const [rows] = await pool.query<(PersonaCorreo & RowDataPacket)[]>(LIDERES_SQL, [liderIds]);
+    const usuario = (await verifySessionToken(req.cookies.get(COOKIE_NAME)?.value)) ?? "";
+    const despachoId = await crearDespacho("lideres", "correo", usuario, rows.length, false);
+
+    ejecutarEnSegundoPlano(despachoId, (avance) =>
+      enviarCorreoAPersonas(rows, String(asunto), String(cuerpo), avance)
+    );
+    return NextResponse.json({ despachoId });
   } catch (err) {
     const { message, status } = friendlyDbError(err);
     return NextResponse.json({ error: message }, { status });

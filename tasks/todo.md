@@ -1,102 +1,102 @@
-# Enviar SMS a Líderes y Referidos (LabsMobile)
+# Despachos en segundo plano + "Estado último despacho"
 
 ## Contexto
-- Ya existe "Enviar correo" en Líderes y Referidos: selección con checkboxes,
-  botón "Enviar correo (N)" → sessionStorage → página de redacción con
-  placeholders (`$nombre`, `$o`, `$barrio`…) → `POST /api/.../enviar-correo`
-  que envía uno por destinatario, con pausa entre envíos, y reporta
-  enviados / omitidos / fallidos.
-- Se replica ese mismo flujo para SMS con la API JSON de LabsMobile:
-  `POST https://api.labsmobile.com/json/send`, autenticación Basic
-  (email de la cuenta + **token de API**, que se genera en la sección
-  "API Settings" de LabsMobile; no es la contraseña de la cuenta).
-  Respuesta `code: "0"` = OK. Modo simulación `test: 1` (no envía ni cobra).
-  Límite: 10 peticiones por segundo.
-- `celular` es `VARCHAR(20) NOT NULL` sin formato garantizado. LabsMobile
-  exige formato internacional sin "+": `57` + 10 dígitos (ej. 573001234567).
+- Hoy el envío de correo y de SMS ocurre **dentro de la petición** del
+  navegador: la pantalla queda en "Enviando..." hasta que sale el último
+  mensaje. Con muchos destinatarios nginx corta a los 60 s (error 504)
+  aunque el envío sigue, y se pierde el resultado.
+- PIGP corre en producción como un proceso Node permanente (contenedor
+  Docker, igual que los crons que ya tiene), así que puede seguir enviando
+  después de responder al navegador.
 
 ## Decisiones de diseño
-- **Un SMS por destinatario** (igual que el correo), para que los
-  placeholders se reemplacen por persona. Pausa entre envíos configurable.
-- **Normalizar celular:** quitar todo lo que no sea dígito; 10 dígitos que
-  empiezan por 3 → anteponer 57; 12 dígitos que empiezan por 573 → tal cual;
-  cualquier otro → "omitido" (celular inválido).
-- **Quitar tildes (á é í ó ú → a e i o u) automáticamente**, tanto en el
-  texto escrito como en los valores de los placeholders ya reemplazados
-  (ej. un barrio "Álamos" o un nombre "Inés"). Las vocales con tilde no
-  existen en el alfabeto estándar del SMS (GSM): con una sola tilde el
-  mensaje pasa a Unicode y su capacidad baja de 160 a 70 caracteres. La ñ
-  sí existe en GSM y se conserva.
-- **Máximo 160 caracteres, un solo SMS por persona** (pedido del usuario):
-  - Al digitar, el cuadro de texto no deja pasar de 160 y muestra el
-    contador (ej. "142 / 160").
-  - Caracteres que no caben en un SMS estándar (emojis, comillas
-    tipográficas, etc.) se marcan en pantalla y no dejan enviar.
-  - Los placeholders cambian de largo según la persona ($nombre puede tener
-    4 o 25 letras). Si al reemplazarlos el mensaje de alguien supera 160,
-    a esa persona **no se le envía** y aparece en el reporte como omitida
-    por "mensaje muy largo" (no se corta el texto a escondidas). La
-    pantalla avisa de este riesgo cuando el mensaje usa placeholders.
-- Credenciales solo en variables de entorno, nunca en el código.
+- **El envío arranca y la API responde de inmediato** con el número de
+  despacho; el envío sigue en segundo plano con la misma pausa de hoy
+  (`EMAIL_DELAY_MS` / `SMS_DELAY_MS`). Ya no depende del timeout de nginx.
+- **El progreso se guarda en la base de datos** (tabla nueva `despachos`),
+  no en memoria, para que el estado no se pierda al recargar la página ni
+  al reiniciar el contenedor. Se actualiza tras cada destinatario.
+- **"Último despacho" es por lista**: en Líderes se ve el último despacho
+  hecho a líderes y en Referidos el último a referidos, sea correo o SMS.
+  ("Colaboradores" lo interpreto como Referidos.)
+- **Un despacho a la vez**: si hay uno en curso, el botón de enviar
+  responde "Ya hay un despacho en curso" para no duplicar mensajes ni
+  superar los límites de LabsMobile / Brevo.
+- **Si el contenedor se reinicia a mitad de envío** (por ejemplo, un
+  despliegue), el envío se detiene. Un despacho "en curso" que no avanza
+  hace más de 5 minutos se muestra como **"Interrumpido"**, con cuántos
+  alcanzaron a salir. (Se subió de 2 a 5 min porque un solo correo puede
+  tardar si el SMTP responde lento, y no debe marcarse como interrumpido.)
+- MySQL de producción guarda las horas en UTC: la API entrega las fechas
+  como epoch y la pantalla las muestra en hora de Colombia.
 
 ## Plan
-- [x] `src/lib/sms.ts` (nuevo): `sendSms(msisdn, mensaje)` con fetch a
-      LabsMobile, `normalizarCelularCO()`, `quitarTildes()`, pausa entre
-      envíos. Variables: `LABSMOBILE_USER`, `LABSMOBILE_TOKEN`,
-      `LABSMOBILE_SENDER` (opcional), `LABSMOBILE_TEST` (1 = simulación),
-      `SMS_DELAY_MS`.
-- [x] `.env.example`: documentar esas variables.
-- [x] `src/app/api/lideres/enviar-sms/route.ts` y
-      `src/app/api/referidos/enviar-sms/route.ts` (nuevos): mismo patrón que
-      `enviar-correo` pero con celular y sin asunto. Quitan tildes después
-      de reemplazar placeholders. Reportan enviados, omitidos (celular
-      inválido o mensaje > 160) y fallidos.
-- [x] `src/components/shared/EnviarSmsForm.tsx` (nuevo): formulario
-      compartido (destinatarios, placeholders, mensaje con tope de 160,
-      contador, aviso de caracteres no permitidos, botón enviar) para no
-      duplicarlo en dos páginas.
-- [x] `src/app/lideres/enviar-sms/page.tsx` y
-      `src/app/referidos/enviar-sms/page.tsx` (nuevos): páginas delgadas que
-      usan `EnviarSmsForm`.
-- [x] `src/app/lideres/page.tsx` y `src/app/referidos/page.tsx`: botón
-      "Enviar SMS (N)" junto a "Enviar correo (N)", guardando también el
-      celular en sessionStorage.
-- [x] Verificar `tsc --noEmit`. (Sin errores; funciones de texto y celular
-      probadas con casos reales.)
-- [x] Probar en local con `LABSMOBILE_TEST=1` (aparece en el historial de
-      LabsMobile sin cobrar) y luego un envío real a tu propio celular.
-      (Simulación OK. Envío real: rechazado al número del usuario porque
-      está en el RNE de la CRC; a otro número llegó correctamente.)
+- [x] `sql/005_despachos.sql` (nuevo): tabla `despachos` (id, modulo
+      lideres/referidos, canal correo/sms, usuario, estado, total, enviados,
+      omitidos, fallidos, simulación, detalle de omitidos y fallidos,
+      inicio, última actualización, fin). `CREATE TABLE IF NOT EXISTS`.
+      También agregada a `schema.sql`. **Creada en desarrollo y en
+      producción** (aprobado por el usuario).
+- [x] `src/lib/despachos.ts` (nuevo): crear despacho, registrar avance,
+      terminar, consultar el último de una lista, y saber si hay uno en curso.
+- [x] Mover el ciclo de envío de correo (hoy repetido en las dos rutas) a
+      una función compartida `enviarCorreoAPersonas`, igual a la de SMS, y
+      que ambas informen el avance después de cada persona.
+- [x] Las 4 rutas (`lideres`/`referidos` × `enviar-correo`/`enviar-sms`):
+      validan, consultan destinatarios, crean el despacho, lanzan el envío
+      sin esperarlo y responden `{ despachoId }`.
+- [x] `GET /api/despachos/ultimo?modulo=lideres|referidos` (nuevo).
+- [x] Pantalla "Estado último despacho" (componente compartido + páginas
+      `/lideres/ultimo-despacho` y `/referidos/ultimo-despacho`): canal,
+      quién lo envió, hora de inicio/fin, estado, barra de progreso
+      (enviados+omitidos+fallidos / total), modo simulación, y las listas
+      de omitidos con motivo y fallidos con error. Se refresca sola cada
+      3 s mientras está en curso.
+- [x] Enlace **"Estado último despacho"** arriba de las listas de Líderes y
+      Referidos.
+- [x] Pantallas de redactar correo y SMS: al enviar, llevan directo a la
+      pantalla de estado (en vez de esperar el resultado).
+- [x] Verificar `tsc --noEmit` y probar en local. (`tsc` OK. Como el
+      `.env` local tiene `LABSMOBILE_TEST=0`, la prueba automática se hizo
+      **sin enviar nada real**: SMS a un líder con celular inválido y correo
+      a un referido sin email, ambos "omitidos"; 401 sin sesión; 409 con
+      otro despacho en curso; "interrumpido" tras 6 min sin avance; horas
+      en hora de Colombia. Registros de prueba borrados.)
+- [ ] Prueba visual del usuario en el navegador, idealmente con
+      `LABSMOBILE_TEST=1` para ver la barra avanzar con varios SMS.
+      (El usuario pidió desplegar sin hacerla; queda por verificar en
+      producción con el primer despacho real.)
+
+## Despliegue (paso aparte, cuando lo apruebes)
+- La tabla ya está creada en producción; falta desplegar el código.
+- Con esto ya no hace falta subir el timeout de nginx.
 
 ## Fuera de alcance
-- Desplegar a producción (.243): paso aparte cuando lo apruebes (hay que
-  agregar las variables a `~/pigp.env`).
-- Campo de autorización de datos (Ley 1581) y opción de "darse de baja":
-  recomendado antes de envíos masivos, pero es otro cambio.
-- Confirmación de entrega por SMS (`ackurl`) y consulta de saldo.
+- Historial de todos los despachos (solo se muestra el último por lista,
+  aunque la tabla guarda todos).
+- Cancelar un despacho en curso.
+- Reanudar automáticamente un despacho interrumpido.
 
 ## Revisión
 
-- Líderes y Referidos tienen un botón "Enviar SMS (N)" junto a "Enviar
-  correo (N)". Lleva a una pantalla de redacción compartida
-  (`EnviarSmsForm`) con los mismos placeholders del correo.
-- Reglas del mensaje: las tildes se quitan al escribir y también en los
-  datos que entran por placeholders (la ñ se conserva); tope de 160
-  caracteres al digitar, con contador; los caracteres que no caben en un
-  SMS estándar (emojis, comillas curvas) se marcan y bloquean el envío.
-- En el servidor, por persona: se normaliza el celular a `57XXXXXXXXXX`, se
-  reemplazan placeholders, se quitan tildes y se valida de nuevo. Si el
-  celular es inválido, hay caracteres no permitidos o el mensaje queda de
-  más de 160, esa persona se omite con el motivo; el texto nunca se corta.
-- Toda la lógica vive en `src/lib/sms.ts`; las dos rutas de API solo
-  consultan la base y llaman a `enviarSmsAPersonas`. Cambiar de proveedor
-  solo afecta a `sendSms`.
-- La pantalla muestra el resultado (enviados, omitidos con motivo,
-  fallidos) y avisa cuando fue modo simulación.
-- Verificado: `tsc --noEmit` sin errores; funciones de texto/celular con
-  casos reales; credenciales aceptadas por LabsMobile; simulación y envío
-  real exitosos.
-- Hallazgo: los números inscritos en el RNE de la CRC son rechazados por
-  el operador **y LabsMobile igual cobra el intento**. PIGP lo reporta
-  como "enviado" porque solo ve que LabsMobile aceptó el mensaje; la
-  entrega real se ve en el historial de LabsMobile.
+- **Envío en segundo plano:** las 4 rutas de envío (correo/SMS × líderes/
+  referidos) crean un registro en `despachos`, lanzan el envío sin
+  esperarlo y responden al instante. Ya no dependen del timeout de nginx,
+  así que no hace falta subirlo.
+- **Avance en base de datos:** tras cada destinatario se guardan enviados,
+  omitidos y fallidos (con motivo / error). Un fallo al guardar el avance
+  no detiene el envío.
+- **Un despacho a la vez** (409 "Ya hay un despacho en curso").
+- **Interrumpido:** si un despacho en curso no avanza en 5 min (p. ej. el
+  contenedor se reinició), se muestra como interrumpido y deja de bloquear.
+- **Pantalla "Estado último despacho"** (`EstadoDespacho.tsx`, compartida),
+  enlazada bajo el título de Líderes y de Referidos: canal, quién lo envió,
+  inicio/fin en hora de Colombia, barra de progreso, contadores, listas de
+  omitidos y fallidos, aviso de simulación y de RNE. Se refresca cada 3 s
+  mientras está en curso.
+- Los formularios de correo y SMS llevan a esa pantalla al enviar (el SMS
+  ya no tiene su propio panel de resultado).
+- **Limpieza:** el ciclo de correo, que estaba copiado en dos rutas, quedó
+  en `enviarCorreoAPersonas` (`mailer.ts`). El correo omitido ahora dice
+  el motivo ("sin email").
+- Tabla creada en desarrollo y producción; también en `schema.sql`.

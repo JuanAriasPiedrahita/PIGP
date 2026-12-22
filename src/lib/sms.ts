@@ -1,4 +1,5 @@
 import { reemplazarPlaceholders, type LiderPlaceholderData } from "@/lib/emailPlaceholders";
+import type { AvanceDespacho } from "@/lib/despachos";
 
 /** Un SMS estándar (alfabeto GSM 03.38) admite como máximo 160 caracteres. */
 export const SMS_MAX_CHARS = 160;
@@ -88,40 +89,50 @@ export interface ResultadoEnvioSms {
   fallidos: { id: number; nombre: string; error: string }[];
 }
 
+/** true si LABSMOBILE_TEST=1: LabsMobile no entrega ni cobra nada. */
+export function smsEnSimulacion(): boolean {
+  return process.env.LABSMOBILE_TEST === "1";
+}
+
 /**
  * Envía un SMS por persona: reemplaza placeholders, quita tildes y valida
  * celular, caracteres y largo (máx. 160) antes de enviar. Quien no cumple
- * queda en "omitidos" con el motivo; el texto nunca se corta.
+ * queda en "omitidos" con el motivo; el texto nunca se corta. `avance`
+ * (opcional) se llama tras cada persona con el resultado parcial.
  */
-export async function enviarSmsAPersonas(personas: PersonaSms[], mensaje: string): Promise<ResultadoEnvioSms> {
+export async function enviarSmsAPersonas(
+  personas: PersonaSms[],
+  mensaje: string,
+  avance?: AvanceDespacho
+): Promise<ResultadoEnvioSms> {
   const resultado: ResultadoEnvioSms = {
-    simulacion: process.env.LABSMOBILE_TEST === "1",
+    simulacion: smsEnSimulacion(),
     enviados: 0,
     omitidos: [],
     fallidos: [],
   };
   const delayMs = Number(process.env.SMS_DELAY_MS || 200);
 
-  for (let i = 0; i < personas.length; i++) {
-    const p = personas[i];
+  /** Procesa una persona; devuelve true si se intentó el envío. */
+  async function procesar(p: PersonaSms): Promise<boolean> {
     const nombre = `${p.nombre} ${p.apellidos}`;
 
     const msisdn = normalizarCelularCO(p.celular);
     if (!msisdn) {
       resultado.omitidos.push({ id: p.id, nombre, motivo: "celular inválido" });
-      continue;
+      return false;
     }
 
     const texto = quitarTildes(reemplazarPlaceholders(mensaje, p));
     const invalidos = caracteresNoPermitidos(texto);
     if (invalidos.length > 0) {
       resultado.omitidos.push({ id: p.id, nombre, motivo: `caracteres no permitidos: ${invalidos.join(" ")}` });
-      continue;
+      return false;
     }
     const largo = largoSms(texto);
     if (largo > SMS_MAX_CHARS) {
       resultado.omitidos.push({ id: p.id, nombre, motivo: `mensaje muy largo (${largo} caracteres)` });
-      continue;
+      return false;
     }
 
     try {
@@ -130,8 +141,13 @@ export async function enviarSmsAPersonas(personas: PersonaSms[], mensaje: string
     } catch (err) {
       resultado.fallidos.push({ id: p.id, nombre, error: err instanceof Error ? err.message : "Error desconocido" });
     }
+    return true;
+  }
 
-    if (i < personas.length - 1) await delay(delayMs);
+  for (let i = 0; i < personas.length; i++) {
+    const intentado = await procesar(personas[i]);
+    await avance?.(resultado);
+    if (intentado && i < personas.length - 1) await delay(delayMs);
   }
 
   return resultado;

@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import pool, { friendlyDbError } from "@/lib/db";
 import type { RowDataPacket } from "mysql2";
-import { enviarSmsAPersonas, type PersonaSms } from "@/lib/sms";
+import { enviarSmsAPersonas, smsEnSimulacion, type PersonaSms } from "@/lib/sms";
+import { crearDespacho, ejecutarEnSegundoPlano, hayDespachoEnCurso } from "@/lib/despachos";
+import { verifySessionToken, COOKIE_NAME } from "@/lib/session";
 
 const REFERIDOS_SQL = `
   SELECT r.id, r.nombre, r.apellidos, r.sexo, r.direccion, r.email, r.celular,
@@ -15,6 +17,7 @@ const REFERIDOS_SQL = `
   WHERE r.id IN (?)
 `;
 
+/** Inicia el despacho en segundo plano y responde de inmediato con su id. */
 export async function POST(req: NextRequest) {
   try {
     const { referidoIds, mensaje } = await req.json();
@@ -25,10 +28,16 @@ export async function POST(req: NextRequest) {
     if (!mensaje || !String(mensaje).trim()) {
       return NextResponse.json({ error: "El mensaje es obligatorio" }, { status: 400 });
     }
+    if (await hayDespachoEnCurso()) {
+      return NextResponse.json({ error: "Ya hay un despacho en curso. Espere a que termine." }, { status: 409 });
+    }
 
     const [rows] = await pool.query<(PersonaSms & RowDataPacket)[]>(REFERIDOS_SQL, [referidoIds]);
-    const resultado = await enviarSmsAPersonas(rows, String(mensaje));
-    return NextResponse.json(resultado);
+    const usuario = (await verifySessionToken(req.cookies.get(COOKIE_NAME)?.value)) ?? "";
+    const despachoId = await crearDespacho("referidos", "sms", usuario, rows.length, smsEnSimulacion());
+
+    ejecutarEnSegundoPlano(despachoId, (avance) => enviarSmsAPersonas(rows, String(mensaje), avance));
+    return NextResponse.json({ despachoId });
   } catch (err) {
     const { message, status } = friendlyDbError(err);
     return NextResponse.json({ error: message }, { status });

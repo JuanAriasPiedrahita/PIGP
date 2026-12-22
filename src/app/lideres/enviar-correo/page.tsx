@@ -14,12 +14,6 @@ interface DestinatarioPreview {
   email: string | null;
 }
 
-interface EnvioResultado {
-  enviados: number;
-  omitidos: { id: number; nombre: string }[];
-  fallidos: { id: number; nombre: string; error: string }[];
-}
-
 const SESSION_KEY = "pigp:lideres:envio-correo";
 
 export default function EnviarCorreoPage() {
@@ -52,19 +46,16 @@ export default function EnviarCorreoPage() {
     }
     setSending(true);
     try {
-      const resultado = await apiPostJson<EnvioResultado>("/api/lideres/enviar-correo", {
+      await apiPostJson<{ despachoId: number }>("/api/lideres/enviar-correo", {
         liderIds: conEmail.map((d) => d.id),
         asunto,
         cuerpo,
       });
-      const partes = [`${resultado.enviados} correo(s) enviado(s)`];
-      if (resultado.fallidos.length) partes.push(`${resultado.fallidos.length} fallido(s)`);
-      toast.show(partes.join(" · "), resultado.fallidos.length ? "error" : "success");
       sessionStorage.removeItem(SESSION_KEY);
-      router.push("/lideres");
+      toast.show("Despacho iniciado", "success");
+      router.push("/lideres/ultimo-despacho");
     } catch (err) {
       toast.show(err instanceof Error ? err.message : "Error al enviar los correos", "error");
-    } finally {
       setSending(false);
     }
   }

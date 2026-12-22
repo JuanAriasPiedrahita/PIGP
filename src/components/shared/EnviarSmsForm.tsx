@@ -12,7 +12,6 @@ import {
   largoSms,
   normalizarCelularCO,
   quitarTildes,
-  type ResultadoEnvioSms,
 } from "@/lib/sms";
 
 export interface DestinatarioSms {
@@ -44,7 +43,6 @@ export default function EnviarSmsForm({ titulo, volverHref, volverLabel, session
   const [mensaje, setMensaje] = useState("");
   const [sending, setSending] = useState(false);
   const [placeholdersOpen, setPlaceholdersOpen] = useState(false);
-  const [resultado, setResultado] = useState<ResultadoEnvioSms | null>(null);
 
   useEffect(() => {
     const raw = sessionStorage.getItem(sessionKey);
@@ -79,64 +77,17 @@ export default function EnviarSmsForm({ titulo, volverHref, volverLabel, session
     }
     setSending(true);
     try {
-      const res = await apiPostJson<ResultadoEnvioSms>(endpoint, {
+      await apiPostJson<{ despachoId: number }>(endpoint, {
         [idsField]: conCelular.map((d) => d.id),
         mensaje,
       });
-      setResultado(res);
       sessionStorage.removeItem(sessionKey);
+      toast.show("Despacho iniciado", "success");
+      router.push(`${volverHref}/ultimo-despacho`);
     } catch (err) {
       toast.show(err instanceof Error ? err.message : "Error al enviar los SMS", "error");
-    } finally {
       setSending(false);
     }
-  }
-
-  if (resultado) {
-    return (
-      <div className="max-w-3xl space-y-5">
-        <h1 className="text-2xl font-bold text-slate-900">{titulo}</h1>
-        {resultado.simulacion && (
-          <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-700">
-            Modo simulación (LABSMOBILE_TEST=1): no se entregó ningún SMS ni se cobró saldo.
-          </div>
-        )}
-        <div className="card space-y-3 p-5 text-sm">
-          <p className="font-medium text-slate-900">
-            {resultado.enviados} SMS {resultado.simulacion ? "simulado(s)" : "enviado(s)"}
-          </p>
-          {resultado.omitidos.length > 0 && (
-            <div>
-              <p className="mb-1 text-amber-700">Omitidos ({resultado.omitidos.length}):</p>
-              <ul className="list-disc pl-5 text-slate-600">
-                {resultado.omitidos.map((o) => (
-                  <li key={o.id}>
-                    {o.nombre}: {o.motivo}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-          {resultado.fallidos.length > 0 && (
-            <div>
-              <p className="mb-1 text-red-700">Fallidos ({resultado.fallidos.length}):</p>
-              <ul className="list-disc pl-5 text-slate-600">
-                {resultado.fallidos.map((f) => (
-                  <li key={f.id}>
-                    {f.nombre}: {f.error}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-          <div className="flex justify-end border-t border-slate-100 pt-4">
-            <button className="btn-primary" onClick={() => router.push(volverHref)}>
-              Volver
-            </button>
-          </div>
-        </div>
-      </div>
-    );
   }
 
   return (
