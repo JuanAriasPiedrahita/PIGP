@@ -11,6 +11,7 @@ import { isValidCedula, isValidCelular, isValidEmail } from "@/lib/validations";
 import type { Catalogos } from "@/hooks/useCatalogos";
 import type { Atributos, Lider } from "@/lib/types";
 import { useToast } from "@/components/ui/Toast";
+import { UbicacionLider } from "./UbicacionLider";
 
 interface FormState {
   nombre: string;
@@ -63,9 +64,11 @@ interface Props {
   liderId?: number;
   onSaved: () => void;
   onCancel: () => void;
+  // Avisa que se grabó la ubicación desde su modal (sin guardar el formulario).
+  onUbicacionGuardada?: (id: number, pos: [number, number] | null) => void;
 }
 
-export function LiderForm({ catalogos, liderId, onSaved, onCancel }: Props) {
+export function LiderForm({ catalogos, liderId, onSaved, onCancel, onUbicacionGuardada }: Props) {
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
   const [atributos, setAtributos] = useState<Atributos>(DEFAULT_ATRIBUTOS);
   const [coordinadorLogistica, setCoordinadorLogistica] = useState(false);
@@ -73,6 +76,7 @@ export function LiderForm({ catalogos, liderId, onSaved, onCancel }: Props) {
   const [fotoFile, setFotoFile] = useState<File | null>(null);
   const [fotoUrl, setFotoUrl] = useState<string | null>(null);
   const [eliminarFoto, setEliminarFoto] = useState(false);
+  const [ubicacion, setUbicacion] = useState<[number, number] | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(!!liderId);
   const [saving, setSaving] = useState(false);
@@ -115,6 +119,7 @@ export function LiderForm({ catalogos, liderId, onSaved, onCancel }: Props) {
         setContratista(!!l.contratista);
         setFotoUrl(l.foto || null);
         setEliminarFoto(false);
+        setUbicacion(l.latitud != null && l.longitud != null ? [Number(l.latitud), Number(l.longitud)] : null);
       })
       .catch((err) => toast.show(err.message, "error"))
       .finally(() => setLoading(false));
@@ -174,6 +179,11 @@ export function LiderForm({ catalogos, liderId, onSaved, onCancel }: Props) {
         await apiPutForm(`/api/lideres/${liderId}`, fd);
         toast.show("Líder actualizado correctamente", "success");
       } else {
+        // En edición la ubicación se graba aparte, desde su propio modal.
+        if (ubicacion) {
+          fd.set("latitud", String(ubicacion[0]));
+          fd.set("longitud", String(ubicacion[1]));
+        }
         await apiPostForm("/api/lideres", fd);
         toast.show("Líder creado correctamente", "success");
       }
@@ -192,6 +202,15 @@ export function LiderForm({ catalogos, liderId, onSaved, onCancel }: Props) {
 
   return (
     <form onSubmit={handleSubmit} className="space-y-5">
+      <UbicacionLider
+        liderId={liderId}
+        valor={ubicacion}
+        onChange={(pos) => {
+          setUbicacion(pos);
+          if (liderId) onUbicacionGuardada?.(liderId, pos);
+        }}
+      />
+      {errors.ubicacion && <p className="field-error -mt-3">{errors.ubicacion}</p>}
       <div className="flex flex-col gap-5 sm:flex-row sm:items-start">
         <div className="order-first sm:order-last">
           <PhotoUpload initialUrl={fotoUrl} onFileSelected={handleFotoSelected} onRemove={() => setEliminarFoto(true)} />

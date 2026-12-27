@@ -84,6 +84,8 @@ CREATE TABLE IF NOT EXISTS lideres (
   comuna_id          INT           NOT NULL,
   barrio_id          INT           NOT NULL,
   direccion          VARCHAR(200)  NOT NULL,
+  latitud            DECIMAL(9,6)  NULL,
+  longitud           DECIMAL(9,6)  NULL,
   zona_id            INT           NOT NULL,
   puesto_id          INT           NOT NULL,
   profesion_id       INT           NULL,

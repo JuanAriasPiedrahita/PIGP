@@ -3,6 +3,7 @@
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { useCatalogos } from "@/hooks/useCatalogos";
 import { apiGet, apiDelete } from "@/lib/api";
 import type { Atributos, Lider, Parametros } from "@/lib/types";
@@ -12,6 +13,12 @@ import { Modal, ConfirmDialog } from "@/components/ui/Modal";
 import { Checkbox, SiNoSelect } from "@/components/ui/FormControls";
 import { ATRIBUTOS_META, DEFAULT_ATRIBUTOS } from "@/components/shared/AtributosCheckboxes";
 import { useToast } from "@/components/ui/Toast";
+
+// Leaflet solo funciona en el navegador y pesa: se carga al abrir el mapa.
+const MapaLideres = dynamic(() => import("@/components/lideres/MapaLideres"), {
+  ssr: false,
+  loading: () => <p className="py-10 text-center text-sm text-slate-400">Cargando mapa...</p>,
+});
 
 const SESSION_KEY = "pigp:lideres:envio-correo";
 const DEFAULT_PAGE_SIZE = 15;
@@ -42,6 +49,7 @@ function LideresContent() {
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | undefined>(undefined);
   const [deleteId, setDeleteId] = useState<number | null>(null);
+  const [mapaOpen, setMapaOpen] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
@@ -104,6 +112,12 @@ function LideresContent() {
   function handleSaved() {
     setModalOpen(false);
     load();
+  }
+
+  // Refleja en la lista (y el mapa) una ubicación grabada desde su modal,
+  // sin recargar para no perder la página actual.
+  function handleUbicacionGuardada(id: number, pos: [number, number] | null) {
+    setLideres((prev) => prev.map((l) => (l.id === id ? { ...l, latitud: pos?.[0] ?? null, longitud: pos?.[1] ?? null } : l)));
   }
 
   async function confirmDelete() {
@@ -203,9 +217,14 @@ function LideresContent() {
         <div>
           <h2 className="text-xl font-semibold text-slate-900">Líderes</h2>
           <p className="text-sm text-slate-500">Administre el listado de líderes de la campaña.</p>
-          <Link href="/lideres/ultimo-despacho" className="text-sm text-brand-600 hover:underline">
-            Estado último despacho
-          </Link>
+          <div className="flex items-center gap-3">
+            <Link href="/lideres/ultimo-despacho" className="text-sm text-brand-600 hover:underline">
+              Estado último despacho
+            </Link>
+            <button type="button" onClick={() => setMapaOpen(true)} className="text-sm text-brand-600 hover:underline">
+              Mapa
+            </button>
+          </div>
         </div>
         <div className="flex gap-2">
           {selectedIds.size > 0 && (
@@ -374,11 +393,21 @@ function LideresContent() {
         )}
       </div>
 
+      <Modal open={mapaOpen} onClose={() => setMapaOpen(false)} title="Mapa de líderes" widthClass="max-w-5xl">
+        <MapaLideres lideres={lideres} onEdit={openEdit} />
+      </Modal>
+
       <Modal open={modalOpen} onClose={() => setModalOpen(false)} title={editingId ? "Editar líder" : "Nuevo líder"} widthClass="max-w-3xl">
         {catalogos.loading ? (
           <p className="py-10 text-center text-sm text-slate-400">Cargando catálogos...</p>
         ) : (
-          <LiderForm catalogos={catalogos} liderId={editingId} onSaved={handleSaved} onCancel={() => setModalOpen(false)} />
+          <LiderForm
+            catalogos={catalogos}
+            liderId={editingId}
+            onSaved={handleSaved}
+            onCancel={() => setModalOpen(false)}
+            onUbicacionGuardada={handleUbicacionGuardada}
+          />
         )}
       </Modal>
 

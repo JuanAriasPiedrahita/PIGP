@@ -6,11 +6,12 @@ import { savePhoto } from "@/lib/upload";
 import { isValidCedula, isValidCelular, isValidEmail } from "@/lib/validations";
 import { parseContratista } from "@/lib/contratista";
 import { calcularEdad, sentinelBirthYear } from "@/lib/edad";
+import { parseCoordenadas } from "@/lib/coordenadas";
 
 const LIST_SQL = `
   SELECT
     l.id, l.nombre, l.apellidos, l.sexo, l.cedula, l.celular, l.email,
-    l.comuna_id, l.barrio_id, l.direccion, l.zona_id, l.puesto_id,
+    l.comuna_id, l.barrio_id, l.direccion, l.latitud, l.longitud, l.zona_id, l.puesto_id,
     l.profesion_id, l.ocupacion_id, l.fecha_nacimiento, l.estado, l.foto, l.usuario,
     l.vehiculo, l.redes_sociales, l.orador_publico, l.cantante, l.testigo_electoral,
     l.coordinador_logistica,
@@ -128,6 +129,9 @@ export async function POST(req: NextRequest) {
     const { data: contratistaData, error: contratistaError } = parseContratista(form);
     if (contratistaError) errors.contratista = contratistaError;
 
+    const { data: coords, error: coordsError } = parseCoordenadas(form.get("latitud"), form.get("longitud"));
+    if (coordsError) errors.ubicacion = coordsError;
+
     if (Object.keys(errors).length > 0) {
       return NextResponse.json({ error: "Datos inválidos", fields: errors }, { status: 400 });
     }
@@ -147,13 +151,15 @@ export async function POST(req: NextRequest) {
          zona_id, puesto_id, profesion_id, ocupacion_id, fecha_nacimiento, estado, foto,
          usuario, clave, vehiculo, redes_sociales, orador_publico, cantante, testigo_electoral,
          coordinador_logistica,
-         contratista, objeto_contrato, vencimiento_contrato, dependencia_id)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+         contratista, objeto_contrato, vencimiento_contrato, dependencia_id,
+         latitud, longitud)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       [
         nombre, apellidos, sexo, cedula, celular, email || null, comuna_id, barrio_id, direccion,
         zona_id, puesto_id, profesion_id || null, ocupacion_id || null, fecha_nacimiento, estado, fotoPath,
         usuario || null, claveCifrada, ...bools,
         contratistaData.contratista, contratistaData.objeto_contrato, contratistaData.vencimiento_contrato, contratistaData.dependencia_id,
+        coords!.latitud, coords!.longitud,
       ]
     );
 

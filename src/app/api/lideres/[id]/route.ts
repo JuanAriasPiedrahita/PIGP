@@ -11,7 +11,7 @@ import { verifySessionToken, COOKIE_NAME } from "@/lib/session";
 export async function GET(_req: NextRequest, { params }: { params: { id: string } }) {
   try {
     const [rows] = await pool.query<RowDataPacket[]>(
-      "SELECT id, nombre, apellidos, sexo, cedula, celular, email, comuna_id, barrio_id, direccion, zona_id, puesto_id, profesion_id, ocupacion_id, fecha_nacimiento, estado, foto, usuario, clave, vehiculo, redes_sociales, orador_publico, cantante, testigo_electoral, coordinador_logistica, contratista, objeto_contrato, vencimiento_contrato, dependencia_id FROM lideres WHERE id = ?",
+      "SELECT id, nombre, apellidos, sexo, cedula, celular, email, comuna_id, barrio_id, direccion, latitud, longitud, zona_id, puesto_id, profesion_id, ocupacion_id, fecha_nacimiento, estado, foto, usuario, clave, vehiculo, redes_sociales, orador_publico, cantante, testigo_electoral, coordinador_logistica, contratista, objeto_contrato, vencimiento_contrato, dependencia_id FROM lideres WHERE id = ?",
       [params.id]
     );
     if (rows.length === 0) return NextResponse.json({ error: "Líder no encontrado" }, { status: 404 });

@@ -1,6 +1,10 @@
 "use client";
 
-import { ReactNode, useEffect } from "react";
+import { ReactNode, useEffect, useRef } from "react";
+
+// Modales abiertos, en orden: Escape cierra solo el de más arriba (p. ej. el
+// mapa de ubicación abierto sobre el formulario de líder).
+const abiertos: symbol[] = [];
 
 interface ModalProps {
   open: boolean;
@@ -11,13 +15,22 @@ interface ModalProps {
 }
 
 export function Modal({ open, onClose, title, children, widthClass = "max-w-2xl" }: ModalProps) {
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   useEffect(() => {
+    if (!open) return;
+    const id = Symbol();
+    abiertos.push(id);
     function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape" && abiertos[abiertos.length - 1] === id) onCloseRef.current();
     }
-    if (open) document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      abiertos.splice(abiertos.indexOf(id), 1);
+    };
+  }, [open]);
 
   if (!open) return null;
 

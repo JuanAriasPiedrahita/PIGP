@@ -1,102 +1,106 @@
-# Despachos en segundo plano + "Estado último despacho"
+# Geolocalización de líderes + mapa
 
 ## Contexto
-- Hoy el envío de correo y de SMS ocurre **dentro de la petición** del
-  navegador: la pantalla queda en "Enviando..." hasta que sale el último
-  mensaje. Con muchos destinatarios nginx corta a los 60 s (error 504)
-  aunque el envío sigue, y se pierde el resultado.
-- PIGP corre en producción como un proceso Node permanente (contenedor
-  Docker, igual que los crons que ya tiene), así que puede seguir enviando
-  después de responder al navegador.
+- Los líderes tienen dirección, comuna y barrio, pero no coordenadas. Las
+  direcciones no siguen un estándar, así que **no se calculan solas**: una
+  persona designada ubica a mano a los líderes que ya existen.
+- Mucha gente usa la app: los cambios deben ser **solo agregados**, sin
+  mover ni cambiar lo que ya existe.
 
 ## Decisiones de diseño
-- **El envío arranca y la API responde de inmediato** con el número de
-  despacho; el envío sigue en segundo plano con la misma pausa de hoy
-  (`EMAIL_DELAY_MS` / `SMS_DELAY_MS`). Ya no depende del timeout de nginx.
-- **El progreso se guarda en la base de datos** (tabla nueva `despachos`),
-  no en memoria, para que el estado no se pierda al recargar la página ni
-  al reiniciar el contenedor. Se actualiza tras cada destinatario.
-- **"Último despacho" es por lista**: en Líderes se ve el último despacho
-  hecho a líderes y en Referidos el último a referidos, sea correo o SMS.
-  ("Colaboradores" lo interpreto como Referidos.)
-- **Un despacho a la vez**: si hay uno en curso, el botón de enviar
-  responde "Ya hay un despacho en curso" para no duplicar mensajes ni
-  superar los límites de LabsMobile / Brevo.
-- **Si el contenedor se reinicia a mitad de envío** (por ejemplo, un
-  despliegue), el envío se detiene. Un despacho "en curso" que no avanza
-  hace más de 5 minutos se muestra como **"Interrumpido"**, con cuántos
-  alcanzaron a salir. (Se subió de 2 a 5 min porque un solo correo puede
-  tardar si el SMTP responde lento, y no debe marcarse como interrumpido.)
-- MySQL de producción guarda las horas en UTC: la API entrega las fechas
-  como epoch y la pantalla las muestra en hora de Colombia.
+- **Rama aparte** `feature/mapa-lideres` en GitHub. `main` no se toca hasta
+  que se apruebe hacer merge.
+- **Leaflet + OpenStreetMap** (gratis, sin clave). El mapa se carga solo en
+  el navegador (import dinámico sin SSR), y únicamente al abrir uno de los
+  modales, así que el resto de la app no se vuelve más pesada.
+- **Base de datos:** dos columnas nuevas en `lideres`, `latitud` y
+  `longitud` (`DECIMAL(9,6) NULL`). Como son opcionales, la versión actual
+  de la app (main) sigue funcionando igual aunque ya existan.
+  ⚠ La rama separa el **código**, no la base de datos. Las columnas se
+  crean primero en local; en producción solo cuando apruebes el despliegue.
+- **"Ubicación líder"** (link arriba del formulario de agregar/editar):
+  abre un modal con el mapa centrado en Pereira (o en el punto ya guardado)
+  - Se arrastra el pin o se toca el mapa para moverlo.
+  - Botón "Usar mi ubicación" (GPS del navegador; en el celular pide
+    permiso).
+  - Botón "Quitar ubicación".
+  - **Líder existente:** "Guardar" del modal graba de una vez en la base
+    (endpoint nuevo `PUT /api/lideres/[id]/ubicacion` que solo toca
+    latitud/longitud). El resto del formulario no se ve afectado.
+  - **Líder nuevo** (todavía sin id): "Guardar" del modal deja las
+    coordenadas en el formulario y se graban con el Guardar del formulario.
+  - Debajo del link se ve "Ubicado" o "Sin ubicación".
+- **"Mapa"** (link junto a "Estado último despacho"): abre un modal grande
+  con el mapa de Pereira y un pin por líder con coordenadas. Al tocar un pin
+  sale nombre, celular, comuna/barrio y un link "Editar". Encima del mapa:
+  "X de Y líderes ubicados".
+  - El mapa muestra los líderes de la lista actual, o sea que respeta los
+    filtros activos (sin filtros = todos). Usa los datos que ya están
+    cargados, sin consulta nueva. *(Confirmado.)*
 
 ## Plan
-- [x] `sql/005_despachos.sql` (nuevo): tabla `despachos` (id, modulo
-      lideres/referidos, canal correo/sms, usuario, estado, total, enviados,
-      omitidos, fallidos, simulación, detalle de omitidos y fallidos,
-      inicio, última actualización, fin). `CREATE TABLE IF NOT EXISTS`.
-      También agregada a `schema.sql`. **Creada en desarrollo y en
-      producción** (aprobado por el usuario).
-- [x] `src/lib/despachos.ts` (nuevo): crear despacho, registrar avance,
-      terminar, consultar el último de una lista, y saber si hay uno en curso.
-- [x] Mover el ciclo de envío de correo (hoy repetido en las dos rutas) a
-      una función compartida `enviarCorreoAPersonas`, igual a la de SMS, y
-      que ambas informen el avance después de cada persona.
-- [x] Las 4 rutas (`lideres`/`referidos` × `enviar-correo`/`enviar-sms`):
-      validan, consultan destinatarios, crean el despacho, lanzan el envío
-      sin esperarlo y responden `{ despachoId }`.
-- [x] `GET /api/despachos/ultimo?modulo=lideres|referidos` (nuevo).
-- [x] Pantalla "Estado último despacho" (componente compartido + páginas
-      `/lideres/ultimo-despacho` y `/referidos/ultimo-despacho`): canal,
-      quién lo envió, hora de inicio/fin, estado, barra de progreso
-      (enviados+omitidos+fallidos / total), modo simulación, y las listas
-      de omitidos con motivo y fallidos con error. Se refresca sola cada
-      3 s mientras está en curso.
-- [x] Enlace **"Estado último despacho"** arriba de las listas de Líderes y
-      Referidos.
-- [x] Pantallas de redactar correo y SMS: al enviar, llevan directo a la
-      pantalla de estado (en vez de esperar el resultado).
-- [x] Verificar `tsc --noEmit` y probar en local. (`tsc` OK. Como el
-      `.env` local tiene `LABSMOBILE_TEST=0`, la prueba automática se hizo
-      **sin enviar nada real**: SMS a un líder con celular inválido y correo
-      a un referido sin email, ambos "omitidos"; 401 sin sesión; 409 con
-      otro despacho en curso; "interrumpido" tras 6 min sin avance; horas
-      en hora de Colombia. Registros de prueba borrados.)
-- [ ] Prueba visual del usuario en el navegador, idealmente con
-      `LABSMOBILE_TEST=1` para ver la barra avanzar con varios SMS.
-      (El usuario pidió desplegar sin hacerla; queda por verificar en
-      producción con el primer despacho real.)
+- [x] Crear la rama `feature/mapa-lideres` desde `main` y subirla a GitHub
+      (push con la cuenta `JuanAriasPiedrahita`, autorizado por el usuario;
+      luego se volvió a `reinel-arias`).
+- [x] `sql/006_lideres_coordenadas.sql` (nuevo): `ALTER TABLE lideres ADD
+      COLUMN latitud/longitud DECIMAL(9,6) NULL` (idempotente, mismo patrón
+      que 003). También en `schema.sql`. **Ejecutado en local y en
+      producción** (aprobado por el usuario); la app actual siguió sin
+      errores.
+- [x] Instalar `leaflet` 1.9 y `react-leaflet` 4.2 (la 5 exige React 19)
+      y `@types/leaflet`.
+- [x] API: incluir `latitud`/`longitud` en el GET de la lista, el GET por
+      id y el POST de líderes; endpoint nuevo `PUT
+      /api/lideres/[id]/ubicacion`. Validar el rango (Colombia) y aceptar
+      vacío para quitar. Agregarlos al tipo `Lider`. El PUT actual no cambia.
+- [x] `src/components/lideres/MapaPin.tsx` (nuevo): mapa con un pin
+      arrastrable + "Usar mi ubicación" + "Quitar ubicación".
+- [x] `src/components/lideres/MapaLideres.tsx` (nuevo): mapa con todos los
+      pines y popups. Piezas comunes en `mapaComun.tsx`.
+- [x] `Modal.tsx`: Escape cierra solo el modal de más arriba (antes cerraba
+      también el formulario de abajo).
+- [x] `LiderForm.tsx`: link "Ubicación líder" arriba + modal con
+      `MapaPin` (componente `UbicacionLider.tsx`); en líder nuevo, enviar las
+      coordenadas con el POST.
+- [x] `lideres/page.tsx`: link "Mapa" junto a "Estado último despacho" +
+      modal con `MapaLideres`. "Editar" desde el mapa abre el formulario
+      encima del mapa; una ubicación grabada se refleja en la lista y el
+      mapa sin recargar (no se pierde la página actual).
+- [x] Verificar `tsc --noEmit`, `next build` y la API en local (script
+      automático): ubicación válida, solo una coordenada, invertidas/fuera
+      de Colombia, texto, líder inexistente (404), quitar, sin sesión (401),
+      líder nuevo con y sin ubicación (registros de prueba borrados) y
+      página `/lideres` compilando sin errores. Leaflet no entra en la carga
+      inicial de `/lideres`.
+- [x] Prueba visual del usuario en el navegador: funcionó.
+- [x] Commit y push a la rama.
 
 ## Despliegue (paso aparte, cuando lo apruebes)
-- La tabla ya está creada en producción; falta desplegar el código.
-- Con esto ya no hace falta subir el timeout de nginx.
+- [x] Crear las columnas en la base de producción (hecho antes).
+- [x] Merge a `main` y desplegar (aprobado por el usuario).
 
-## Fuera de alcance
-- Historial de todos los despachos (solo se muestra el último por lista,
-  aunque la tabla guarda todos).
-- Cancelar un despacho en curso.
-- Reanudar automáticamente un despacho interrumpido.
+## Fuera de alcance (por ahora)
+- Calcular coordenadas desde la dirección (geocodificación).
+- Coordenadas para Referidos.
+- Agrupar pines cercanos (clustering) y mapas de calor por comuna.
 
 ## Revisión
 
-- **Envío en segundo plano:** las 4 rutas de envío (correo/SMS × líderes/
-  referidos) crean un registro en `despachos`, lanzan el envío sin
-  esperarlo y responden al instante. Ya no dependen del timeout de nginx,
-  así que no hace falta subirlo.
-- **Avance en base de datos:** tras cada destinatario se guardan enviados,
-  omitidos y fallidos (con motivo / error). Un fallo al guardar el avance
-  no detiene el envío.
-- **Un despacho a la vez** (409 "Ya hay un despacho en curso").
-- **Interrumpido:** si un despacho en curso no avanza en 5 min (p. ej. el
-  contenedor se reinició), se muestra como interrumpido y deja de bloquear.
-- **Pantalla "Estado último despacho"** (`EstadoDespacho.tsx`, compartida),
-  enlazada bajo el título de Líderes y de Referidos: canal, quién lo envió,
-  inicio/fin en hora de Colombia, barra de progreso, contadores, listas de
-  omitidos y fallidos, aviso de simulación y de RNE. Se refresca cada 3 s
-  mientras está en curso.
-- Los formularios de correo y SMS llevan a esa pantalla al enviar (el SMS
-  ya no tiene su propio panel de resultado).
-- **Limpieza:** el ciclo de correo, que estaba copiado en dos rutas, quedó
-  en `enviarCorreoAPersonas` (`mailer.ts`). El correo omitido ahora dice
-  el motivo ("sin email").
-- Tabla creada en desarrollo y producción; también en `schema.sql`.
+- **Base de datos:** `lideres` tiene `latitud`/`longitud` (`DECIMAL(9,6)
+  NULL`), migración idempotente `sql/006_lideres_coordenadas.sql`, también
+  en `schema.sql`. Creadas en local y producción.
+- **API:** la lista y el detalle traen las coordenadas; el POST las acepta;
+  ruta nueva `PUT /api/lideres/[id]/ubicacion` que solo toca la ubicación
+  (y deja rastro en el log de acciones). Validación compartida en
+  `src/lib/coordenadas.ts` (ambas o ninguna, dentro de Colombia). El PUT de
+  edición no cambió.
+- **"Ubicación líder"** arriba del formulario (`UbicacionLider.tsx` +
+  `MapaPin.tsx`): tocar/arrastrar el pin, "Usar mi ubicación" (GPS),
+  "Quitar ubicación". En líder existente graba al instante; en líder nuevo,
+  con el Guardar del formulario.
+- **"Mapa"** junto a "Estado último despacho" (`MapaLideres.tsx`): pines de
+  los líderes de la lista con los filtros activos, popup con datos y
+  "Editar", contador "X de Y ubicados".
+- **Leaflet + OpenStreetMap** (`leaflet` 1.9, `react-leaflet` 4.2), cargado
+  solo al abrir un mapa.
+- **`Modal.tsx`:** Escape cierra solo el modal de más arriba.

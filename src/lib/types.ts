@@ -212,6 +212,9 @@ export interface Lider extends Atributos {
   comuna_id: number;
   barrio_id: number;
   direccion: string;
+  // MySQL devuelve DECIMAL como texto: convertir con Number() antes de usar.
+  latitud?: string | number | null;
+  longitud?: string | number | null;
   zona_id: number;
   puesto_id: number;
   profesion_id: number | null;
