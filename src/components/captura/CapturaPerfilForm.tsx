@@ -11,6 +11,7 @@ import { isValidCedula, isValidCelular, isValidEmail } from "@/lib/validations";
 import type { Catalogos } from "@/hooks/useCatalogos";
 import type { Atributos } from "@/lib/types";
 import { useToast } from "@/components/ui/Toast";
+import { UbicacionLider } from "@/components/lideres/UbicacionLider";
 
 interface PerfilLider {
   nombre: string;
@@ -22,6 +23,8 @@ interface PerfilLider {
   comuna_id: number;
   barrio_id: number;
   direccion: string;
+  latitud: string | number | null;
+  longitud: string | number | null;
   zona_id: number;
   puesto_id: number;
   profesion_id: number | null;
@@ -87,6 +90,7 @@ export function CapturaPerfilForm({ catalogos, onSaved }: Props) {
   const [fotoFile, setFotoFile] = useState<File | null>(null);
   const [fotoUrl, setFotoUrl] = useState<string | null>(null);
   const [eliminarFoto, setEliminarFoto] = useState(false);
+  const [ubicacion, setUbicacion] = useState<[number, number] | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -122,6 +126,7 @@ export function CapturaPerfilForm({ catalogos, onSaved }: Props) {
         });
         setFotoUrl(l.foto || null);
         setEliminarFoto(false);
+        setUbicacion(l.latitud != null && l.longitud != null ? [Number(l.latitud), Number(l.longitud)] : null);
       })
       .catch((err) => toast.show(err instanceof Error ? err.message : "Error cargando sus datos", "error"))
       .finally(() => setLoading(false));
@@ -187,6 +192,7 @@ export function CapturaPerfilForm({ catalogos, onSaved }: Props) {
 
   return (
     <form onSubmit={handleSubmit} className="space-y-5">
+      <UbicacionLider valor={ubicacion} onChange={setUbicacion} urlGuardar="/api/captura/perfil/ubicacion" />
       <div className="flex flex-col gap-5 sm:flex-row sm:items-start">
         <div className="order-first sm:order-last">
           <PhotoUpload initialUrl={fotoUrl} onFileSelected={handleFotoSelected} onRemove={() => setEliminarFoto(true)} />

@@ -15,7 +15,7 @@ export async function GET(req: NextRequest) {
 
   try {
     const [rows] = await pool.query<RowDataPacket[]>(
-      `SELECT id, nombre, apellidos, sexo, cedula, celular, email, comuna_id, barrio_id, direccion, zona_id,
+      `SELECT id, nombre, apellidos, sexo, cedula, celular, email, comuna_id, barrio_id, direccion, latitud, longitud, zona_id,
         puesto_id, profesion_id, ocupacion_id, fecha_nacimiento, foto, usuario, clave,
         vehiculo, redes_sociales, orador_publico, cantante, testigo_electoral
        FROM lideres WHERE id = ?`,

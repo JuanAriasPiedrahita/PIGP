@@ -21,9 +21,13 @@ interface Props {
   liderId?: number;
   valor: LatLng | null;
   onChange: (pos: LatLng | null) => void;
+  // Dónde grabar al dar "Guardar". Por defecto, la ruta de administración del
+  // líder `liderId`; en /captura se usa la del propio líder en sesión.
+  urlGuardar?: string;
 }
 
-export function UbicacionLider({ liderId, valor, onChange }: Props) {
+export function UbicacionLider({ liderId, valor, onChange, urlGuardar }: Props) {
+  const url = urlGuardar ?? (liderId ? `/api/lideres/${liderId}/ubicacion` : null);
   const toast = useToast();
   const [open, setOpen] = useState(false);
   const [borrador, setBorrador] = useState<LatLng | null>(valor);
@@ -35,10 +39,10 @@ export function UbicacionLider({ liderId, valor, onChange }: Props) {
   }
 
   async function guardar() {
-    if (liderId) {
+    if (url) {
       setSaving(true);
       try {
-        await apiPutJson(`/api/lideres/${liderId}/ubicacion`, {
+        await apiPutJson(url, {
           latitud: borrador ? borrador[0] : null,
           longitud: borrador ? borrador[1] : null,
         });
@@ -79,7 +83,7 @@ export function UbicacionLider({ liderId, valor, onChange }: Props) {
                 {saving ? "Guardando..." : "Guardar"}
               </button>
             </div>
-            {!liderId && (
+            {!url && (
               <p className="mt-2 text-right text-xs text-slate-500">
                 La ubicación se guardará al guardar el líder.
               </p>
