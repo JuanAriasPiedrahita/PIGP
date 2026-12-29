@@ -84,7 +84,13 @@ export function LiderTable({ lideres, onEdit, onDelete, selectedIds, onToggleSel
                 {l.email && <p className="text-xs text-slate-400">{l.email}</p>}
               </td>
               <td className="px-3 py-3 text-slate-600">
-                <p>{l.comuna_descripcion}</p>
+                {/* Comuna en verde = el líder ya tiene ubicación en el mapa */}
+                <p
+                  className={l.latitud != null && l.longitud != null ? "text-emerald-600" : undefined}
+                  title={l.latitud != null && l.longitud != null ? "Tiene ubicación en el mapa" : undefined}
+                >
+                  {l.comuna_descripcion}
+                </p>
                 <p className="text-xs text-slate-400">{l.barrio_nombre}</p>
               </td>
               <td className="px-3 py-3 text-slate-600">

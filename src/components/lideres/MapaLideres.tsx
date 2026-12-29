@@ -54,6 +54,7 @@ export default function MapaLideres({ lideres, onEdit }: Props) {
                 <p className="font-semibold text-slate-900">{l.nombre} {l.apellidos}</p>
                 <p className="text-slate-600">{l.celular}</p>
                 <p className="text-slate-500">{[l.comuna_descripcion, l.barrio_nombre].filter(Boolean).join(" · ")}</p>
+                {l.direccion && <p className="text-slate-500">{l.direccion}</p>}
                 <button type="button" className="mt-1 text-brand-600 hover:underline" onClick={() => onEdit(l.id)}>
                   Editar
                 </button>
